@@ -5,11 +5,16 @@ the ClockworkPi uConsole with HackerGadgets AIO V2.
 
 This is an unofficial community adaptation.
 
-## First beta
+## Beta 1.1
 
 This source beta targets the ClockworkPi uConsole with a Raspberry Pi
 CM5 and HackerGadgets AIO V2 on Debian 13 ARM64. It builds a native
 SDL2 desktop application.
+
+Beta 1.1 restores individual repeater hashes and known repeater names in
+**Message Info → Route** for received flood messages. The backend forwards
+raw receive packets over the existing Companion protocol. A passive hardware
+test confirmed the hashes and the name of a known repeater.
 
 WADAMESH installs its own Python environment and can reuse an existing
 MeshCore identity. Meshcore Console is optional. Live radio configuration
@@ -79,7 +84,7 @@ hardware drivers or third-party APT repositories.
 
 ## Installation
 
-From the extracted beta source or a checkout of the uConsole release tag:
+From the extracted Beta 1.1 source or a checkout of `uconsole-beta-1.1`:
 
     ./install_uconsole.sh
 
@@ -267,6 +272,9 @@ information, including private keys and channel secrets.
 ## Known limitations
 
 - Experimental implementation.
+- Route replay on the map still awaits visual validation on hardware.
+- During overlapping reception, WADAMESH's existing route matching can
+  associate a repeater path with the wrong message or leave a route missing.
 - Fresh operating system installation is untested.
 - Actual upstream merge and update is untested.
 - GPSD connectivity is verified, but a valid satellite
