@@ -86113,8 +86113,6 @@ bool UITask::getLocalEnvSummary(char* buf, size_t cap) const {
 #endif  // HAS_EXPANSION_KIT
 
 void UITask::toggleGPS() {
-  Serial.printf("[GPS DEBUG] toggleGPS: sensors=%p prefs=%p\n",
-                (void*)_sensors, (void*)_node_prefs);
   if (!_node_prefs) return;
   // Critical: just flipping the pref bit does NOT power the GPS hardware.
   // The companion-serial CMD_SET_CUSTOM_VAR("gps") path delegates to

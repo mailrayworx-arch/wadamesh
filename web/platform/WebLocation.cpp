@@ -49,11 +49,6 @@ Clock::time_point s_last_fix;
 
 void disconnectGpsd() {
 
-  fprintf(stderr,
-      "[GPS DEBUG] disconnectGpsd(): connected=%d\n",
-      (int)s_connected);
-  fflush(stderr);
-
   if (s_connected) {
     gps_close(&s_gps);
   }
@@ -65,10 +60,6 @@ void disconnectGpsd() {
 
 bool connectGpsd() {
 
-  fprintf(stderr,
-      "[GPS DEBUG] connectGpsd(): connecting to 127.0.0.1:2947\n");
-  fflush(stderr);
-
   s_last_attempt = Clock::now();
 
   memset(&s_gps, 0, sizeof(s_gps));
@@ -76,19 +67,10 @@ bool connectGpsd() {
   int rc = gps_open("127.0.0.1", "2947", &s_gps);
 
   if (rc != 0) {
-    const int err = errno;
-
-    fprintf(stderr,
-        "[GPS DEBUG] gps_open FAILED: rc=%d errno=%d (%s)\n",
-        rc, err, strerror(err));
-    fflush(stderr);
+    fprintf(stderr, "[gpsd] Connection failed: %s\n", strerror(errno));
 
     return false;
   }
-
-  fprintf(stderr,
-      "[GPS DEBUG] gps_open successful\n");
-  fflush(stderr);
 
   rc = gps_stream(
         &s_gps,
@@ -97,12 +79,7 @@ bool connectGpsd() {
       );
 
   if (rc != 0) {
-    const int err = errno;
-
-    fprintf(stderr,
-        "[GPS DEBUG] gps_stream FAILED: rc=%d errno=%d (%s)\n",
-        rc, err, strerror(err));
-    fflush(stderr);
+    fprintf(stderr, "[gpsd] Stream setup failed: %s\n", strerror(errno));
 
     gps_close(&s_gps);
     return false;
@@ -110,10 +87,6 @@ bool connectGpsd() {
 
   s_connected = true;
   s_last_fix = Clock::now();
-
-  fprintf(stderr,
-      "[GPS DEBUG] GPSD connection established\n");
-  fflush(stderr);
 
   Serial.printf("[gpsd] Connected\n");
 
@@ -123,7 +96,6 @@ bool connectGpsd() {
 #endif
 
 } // namespace
-
 
 #if defined(__EMSCRIPTEN__)
 
@@ -164,7 +136,6 @@ void wadaWebGeoLost(int reason) {
 
 #endif
 
-
 void wadaHostLocationFix(
     double lat,
     double lon,
@@ -196,7 +167,6 @@ void wadaHostLocationFix(
   s_seen = true;
 }
 
-
 void wadaHostLocationLost(int reason) {
   s_fix.valid = false;
 
@@ -208,7 +178,6 @@ void wadaHostLocationLost(int reason) {
   );
 }
 
-
 bool wadaHostLocation(double& lat, double& lon) {
   if (!s_seen)
     return false;
@@ -219,13 +188,11 @@ bool wadaHostLocation(double& lat, double& lon) {
   return true;
 }
 
-
 long WebLocationProvider::getLatitude() {
   return s_fix.valid
       ? (long)llround(s_fix.lat * 1.0e6)
       : 0;
 }
-
 
 long WebLocationProvider::getLongitude() {
   return s_fix.valid
@@ -233,18 +200,15 @@ long WebLocationProvider::getLongitude() {
       : 0;
 }
 
-
 long WebLocationProvider::getAltitude() {
   return (s_fix.valid && !isnan(s_fix.alt_m))
       ? (long)llround(s_fix.alt_m * 1000.0)
       : 0;
 }
 
-
 bool WebLocationProvider::isValid() {
   return s_fix.valid;
 }
-
 
 long WebLocationProvider::getTimestamp() {
   return s_fix.valid
@@ -252,19 +216,9 @@ long WebLocationProvider::getTimestamp() {
       : 0;
 }
 
-
 void WebLocationProvider::begin() {
 
-  fprintf(stderr,
-      "[GPS DEBUG] WebLocationProvider::begin(): enabled=%d\n",
-      (int)_enabled);
-  fflush(stderr);
-
   if (_enabled) {
-
-    fprintf(stderr,
-        "[GPS DEBUG] begin(): already enabled\n");
-    fflush(stderr);
 
     return;
   }
@@ -277,18 +231,10 @@ void WebLocationProvider::begin() {
 
 #elif defined(WADA_GPSD)
 
-  fprintf(stderr,
-      "[GPS DEBUG] begin(): WADA_GPSD branch active\n");
-  fflush(stderr);
-
   s_fix.valid = false;
   connectGpsd();
 
 #else
-
-  fprintf(stderr,
-      "[GPS DEBUG] begin(): static host location branch\n");
-  fflush(stderr);
 
   if (const char* e = getenv("WADA_GPS")) {
     double la = 0, lo = 0;
@@ -304,13 +250,7 @@ void WebLocationProvider::begin() {
 #endif
 }
 
-
 void WebLocationProvider::stop() {
-
-  fprintf(stderr,
-      "[GPS DEBUG] WebLocationProvider::stop(): enabled=%d\n",
-      (int)_enabled);
-  fflush(stderr);
 
   if (!_enabled)
     return;
@@ -329,13 +269,11 @@ void WebLocationProvider::stop() {
 #endif
 }
 
-
 #if defined(WADA_GPSD)
 
 long WebLocationProvider::satellitesCount() {
   return s_satellites;
 }
-
 
 void WebLocationProvider::loop() {
 
@@ -365,10 +303,6 @@ void WebLocationProvider::loop() {
     s_gps.set = 0;
 
     if (gps_read(&s_gps, nullptr, 0) < 0) {
-
-      fprintf(stderr,
-          "[GPS DEBUG] gps_read FAILED\n");
-      fflush(stderr);
 
       disconnectGpsd();
       Serial.printf("[gpsd] Connection lost\n");
@@ -443,7 +377,6 @@ void WebLocationProvider::loop() {
 
 #endif
 
-
 void WebLocationProvider::formatDiagnostics(
     char* out,
     size_t out_size
@@ -489,7 +422,6 @@ void WebLocationProvider::formatDiagnostics(
 #endif
 }
 
-
 const char* WebSensorManager::getSettingValue(
     int i
 ) const {
@@ -498,17 +430,10 @@ const char* WebSensorManager::getSettingValue(
       : nullptr;
 }
 
-
 bool WebSensorManager::setSettingValue(
     const char* name,
     const char* value
 ) {
-
-  fprintf(stderr,
-      "[GPS DEBUG] setSettingValue(): name=%s value=%s\n",
-      name ? name : "NULL",
-      value ? value : "NULL");
-  fflush(stderr);
 
   if (!name ||
       strcmp(name, "gps") != 0 ||
@@ -522,7 +447,6 @@ bool WebSensorManager::setSettingValue(
 
   return true;
 }
-
 
 bool wadaGpsMotion(
     float* speed_kmh,
