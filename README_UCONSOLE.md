@@ -290,19 +290,27 @@ information, including private keys and channel secrets.
     update_uconsole.sh      Upstream update script
     README_UCONSOLE.md      Documentation
 
-## Credits
+## Credits & AI Transparency
 
-WADAMESH:
-https://github.com/ALLFATHER-BV/wadamesh
+Thank you to Kaj Schittecat and the original WADAMESH developers and
+contributors for building and maintaining the application this port is based
+on. [WADAMESH project](https://github.com/ALLFATHER-BV/wadamesh)
 
-MeshCore-uConsole:
-https://github.com/cwill747/meshcore-uconsole
+Thank you to the MeshCore, MeshCore-uConsole and OpenHop Core developers and
+contributors for the mesh protocol and the software that made the radio
+integration possible. Thanks also to HackerGadgets for the AIO V2 hardware.
+[MeshCore](https://github.com/meshcore-dev/MeshCore),
+[MeshCore-uConsole](https://github.com/cwill747/meshcore-uconsole),
+[OpenHop Core](https://github.com/openhop-dev/openhop-core),
+[HackerGadgets](https://hackergadgets.com/)
 
-OpenHop Core:
-https://github.com/openhop-dev/openhop-core
+OpenAI Codex and ChatGPT provided extensive assistance with code analysis,
+implementation, simulated testing, review, and documentation. The human
+maintainer led the project, defined its requirements, made release decisions,
+and validated the port on a physical uConsole.
 
-HackerGadgets:
-https://hackergadgets.com/
+WADAMESH uConsole Edition is an unofficial, independently maintained port
+of WADAMESH for the ClockworkPi uConsole.
 
 ## License
 
