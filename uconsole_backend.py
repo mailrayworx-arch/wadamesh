@@ -74,6 +74,7 @@ async def main():
     radio = None
     companion = None
     server = None
+    ready = False
 
     try:
 
@@ -140,36 +141,33 @@ async def main():
         )
 
         await server.start()
+        ready = True
 
         print("WADAMESH Backend bereit: 127.0.0.1:5000")
         print("Automatische Speicherung aktiv")
 
-        # Automatische Speicherung
-        try:
-            await storage.autosave()
-
-        finally:
-            print("Speichere Kontakte und Kanaele...")
-            storage.save()
+        await storage.autosave()
 
     finally:
 
         print("Backend wird heruntergefahren...")
 
         try:
-            if server is not None:
-                print("TCP-Server stoppen...")
-                await server.stop()
-
-        finally:
-
             try:
+                if server is not None:
+                    print("TCP-Server stoppen...")
+                    await server.stop()
+            finally:
                 if companion is not None:
                     print("MeshCore Companion stoppen...")
                     await companion.stop()
 
+        finally:
+            try:
+                if ready:
+                    print("Saving contacts and channels...")
+                    storage.save()
             finally:
-
                 if radio is not None:
                     print("SX1262 freigeben...")
                     radio.cleanup()
