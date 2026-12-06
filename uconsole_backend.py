@@ -14,6 +14,7 @@ from openhop_core.protocol.identity import LocalIdentity
 from openhop_core.companion.companion_radio import CompanionRadio
 from openhop_core.companion.frame_server.server import CompanionFrameServer
 
+from uconsole_radio_lock import RadioLockError, radio_lock, report_radio_lock_error
 from uconsole_storage import PersistentStorage
 
 
@@ -178,7 +179,12 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
 
     try:
-        asyncio.run(main())
+        with radio_lock():
+            asyncio.run(main())
+
+    except RadioLockError as error:
+        report_radio_lock_error(error)
+        raise SystemExit(1) from None
 
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("Backend beendet.")

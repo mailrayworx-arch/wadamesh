@@ -93,6 +93,36 @@ or use:
 Do not run WADAMESH and MeshCore-uConsole simultaneously.
 Both applications require exclusive radio access.
 
+For coordinated access, start the original Meshcore Console
+through the wrapper below, from this repository:
+
+    /opt/venvs/meshcore-uconsole/bin/python ./uconsole_radio_lock.py
+
+The wrapper and the WADAMESH backend use the same per-user
+lock. The second application exits with a message if the
+lock is already held. Desktop notifications are shown when
+`notify-send` and a desktop session bus are available. In a
+graphical session, Zenity can show an error dialog as a fallback.
+If you started WADAMESH from the menu, its backend log also
+records the error.
+
+To use the wrapper from the desktop menu, copy the packaged
+`/usr/share/applications/meshcore-console.desktop` to
+`~/.local/share/applications/meshcore-console.desktop`, preserving
+any existing user override. In the copy, set `Exec` to the following,
+substituting the absolute path to this repository:
+
+    Exec=/opt/venvs/meshcore-uconsole/bin/python "/absolute/path/to/wadamesh/uconsole_radio_lock.py"
+
+To restore the packaged menu entry, rename the user override:
+
+    mv -n ~/.local/share/applications/meshcore-console.desktop \
+      ~/.local/share/applications/meshcore-console.desktop.disabled
+
+The stock menu entry and direct calls to `meshcore-console`
+bypass the lock. The lock coordinates launches by the same
+Linux user through the supported entry points.
+
 ## Radio configuration
 
 The backend uses the existing MeshCore-uConsole radio

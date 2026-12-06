@@ -36,6 +36,7 @@ for file in \
     web/fetch-deps.sh \
     start_wadamesh.sh \
     uconsole_backend.py \
+    uconsole_radio_lock.py \
     uconsole_storage.py
 do
     [[ -f "$APP_DIR/$file" ]] || fail "Missing file: $file"
