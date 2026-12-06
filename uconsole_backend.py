@@ -4,6 +4,7 @@ import logging
 import os
 import signal
 import stat
+import struct
 
 from meshcore_console.radio_cli import load_saved_runtime_config
 from meshcore_console.meshcore.runtime import create_radio
@@ -12,10 +13,48 @@ from meshcore_console.meshcore.paths import identity_key_path
 from openhop_core.hardware.sx1262_wrapper import SX1262Radio
 from openhop_core.protocol.identity import LocalIdentity
 from openhop_core.companion.companion_radio import CompanionRadio
+from openhop_core.companion.constants import ERR_CODE_BAD_STATE, ERR_CODE_ILLEGAL_ARG
 from openhop_core.companion.frame_server.server import CompanionFrameServer
 
 from uconsole_radio_lock import RadioLockError, radio_lock, report_radio_lock_error
 from uconsole_storage import PersistentStorage
+
+
+class UConsoleFrameServer(CompanionFrameServer):
+    """Keep the startup radio profile fixed for this Companion session."""
+
+    def __init__(self, *, radio_config, **kwargs):
+        self._startup_radio_params = (
+            radio_config["frequency"],
+            radio_config["bandwidth"],
+            radio_config["spreading_factor"],
+            radio_config["coding_rate"],
+        )
+        self._startup_tx_power = radio_config["tx_power"]
+        super().__init__(**kwargs)
+
+    async def _cmd_set_radio_params(self, data: bytes) -> None:
+        if len(data) not in (10, 11):
+            self._write_err(ERR_CODE_ILLEGAL_ARG)
+            return
+
+        freq_khz, bandwidth, spreading_factor, coding_rate = struct.unpack_from("<IIBB", data)
+        params = (freq_khz * 1000, bandwidth, spreading_factor, coding_rate)
+        if params != self._startup_radio_params or (len(data) == 11 and data[10] != 0):
+            self._write_err(ERR_CODE_BAD_STATE)
+            return
+        self._write_ok()
+
+    async def _cmd_set_tx_power(self, data: bytes) -> None:
+        if len(data) != 1:
+            self._write_err(ERR_CODE_ILLEGAL_ARG)
+            return
+
+        (power_dbm,) = struct.unpack("<b", data)
+        if power_dbm != self._startup_tx_power:
+            self._write_err(ERR_CODE_BAD_STATE)
+            return
+        self._write_ok()
 
 
 def load_existing_identity(key_path):
@@ -133,7 +172,8 @@ async def main():
         )
 
         # Lokalen TCP-Server starten
-        server = CompanionFrameServer(
+        server = UConsoleFrameServer(
+            radio_config=radio_config,
             bridge=companion,
             companion_hash=str(identity.get_public_key()[0]),
             port=5000,
