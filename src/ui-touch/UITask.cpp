@@ -11,6 +11,7 @@
 
 #if defined(WADA_WEB)
   #include "WebMesh.h"     // web/mesh: the MyMesh stand-in (the UI's compile-time mesh contract)
+  #include "UConsoleRadioValidation.h"
 #else
   #include "../MyMesh.h"
 #endif
@@ -9676,13 +9677,14 @@ static bool parseFloatField(lv_obj_t* ta, float& out) {
   return true;
 }
 
-static bool parseIntField(lv_obj_t* ta, int& out) {
+static bool parseIntField(lv_obj_t* ta, int& out, bool check_range = false) {
   if (!ta) return false;
   const char* txt = lv_textarea_get_text(ta);
   if (!txt || !txt[0]) return false;
   char* endptr = nullptr;
   long v = strtol(txt, &endptr, 10);
   if (!endptr || endptr == txt || *endptr != '\0') return false;
+  if (check_range && (v < INT_MIN || v > INT_MAX)) return false;
   out = static_cast<int>(v);
   return true;
 }
@@ -16619,14 +16621,30 @@ static void saveRadioParamsCb(lv_event_t* e) {
 static void saveRadioParams(bool silent) {
   if (!g_lv.task) return;
   kbMirrorSyncToReal();
+#if defined(WADA_WEB)
+  const bool radio_on_restart = the_mesh.radioAppliesOnRestart();
+  const bool radio_editable = radio_on_restart || the_mesh.radioProfileState() == RadioProfileState::Editable;
+#else
+  constexpr bool radio_on_restart = false;
+  constexpr bool radio_editable = true;
+#endif
   float freq = 0.0f, bw = 0.0f, af = 0.0f;
   int sf = 0, cr = 0, tx = 0;
-  if (!parseFloatField(g_set_modal.freq_ta, freq) || !parseFloatField(g_set_modal.bw_ta, bw) ||
-      !parseIntField(g_set_modal.sf_ta, sf) || !parseIntField(g_set_modal.cr_ta, cr) ||
-      !parseIntField(g_set_modal.tx_ta, tx) || !parseFloatField(g_set_modal.airtime_ta, af)) {
+  if (radio_editable &&
+      (!parseFloatField(g_set_modal.freq_ta, freq) || !parseFloatField(g_set_modal.bw_ta, bw) ||
+      !parseIntField(g_set_modal.sf_ta, sf, radio_on_restart) ||
+      !parseIntField(g_set_modal.cr_ta, cr, radio_on_restart) ||
+      !parseIntField(g_set_modal.tx_ta, tx, radio_on_restart) ||
+      !parseFloatField(g_set_modal.airtime_ta, af))) {
     if (!silent) g_lv.task->showAlert(TR("Invalid radio values"), 1200);
     return;
   }
+#if defined(WADA_WEB)
+  if (radio_on_restart && !uconsoleRadioValuesValid(freq, bw, sf, cr, tx, af)) {
+    if (!silent) g_lv.task->showAlert(TR("Invalid radio values"), 1200);
+    return;
+  }
+#endif
   if (tx > (int)MAX_LORA_TX_POWER) {   // radio can't exceed this — clamp + notify (else it appears to "reset" to the max on reboot)
     tx = (int)MAX_LORA_TX_POWER;
     char m[40]; snprintf(m, sizeof m, "TX max is %d dBm", tx);
@@ -16679,8 +16697,9 @@ static void saveRadioParams(bool silent) {
     if (unchanged) return;
   }
 #endif
-  bool ok = g_lv.task->setRadioParams(freq, bw, static_cast<uint8_t>(sf), static_cast<uint8_t>(cr),
-                                      static_cast<int8_t>(tx), af);
+  const bool ok = radio_editable &&
+      g_lv.task->setRadioParams(freq, bw, static_cast<uint8_t>(sf), static_cast<uint8_t>(cr),
+                               static_cast<int8_t>(tx), af);
   // Region scope — independent of the freq/SF values above. Derive + persist the
   // flood-scope key from the typed "#region" (blank clears it back to unscoped),
   // and remember the display name for next time the form is shown.
@@ -16696,7 +16715,8 @@ static void saveRadioParams(bool silent) {
     has_region = (region[0] != '\0');
   }
   if (ok) {
-    if (!silent) g_lv.task->showAlert(has_region ? TR("Radio + region set") : TR("Radio applied"), 1000);
+    if (!silent) g_lv.task->showAlert(radio_on_restart ? TR("Radio saved for next start")
+        : has_region ? TR("Radio + region set") : TR("Radio applied"), 1000);
     radioAirtimeRefresh();
     refreshStatusLabels();
   }
@@ -18931,7 +18951,11 @@ static void telemLocExactToggleCb(lv_event_t* e) {
 // cycle the airtime factor allows and one packet's time on air. Refreshed whenever the
 // radio is applied, so picking a preset updates it in place.
 static void radioAirtimeRefresh() {
+#if defined(WADA_WEB)
+  NodePrefs* prefs = the_mesh.radioPrefsForEdit();
+#else
   NodePrefs* prefs = the_mesh.getNodePrefs();
+#endif
   lv_obj_t* duty = g_set_modal.radio_duty_val;
   lv_obj_t* toa  = g_set_modal.radio_toa_val;
   if (!prefs || !duty || !toa || !lv_obj_is_valid(duty) || !lv_obj_is_valid(toa)) return;
@@ -18954,11 +18978,43 @@ static void knownRegionsOpenCb(lv_event_t* e) {
 
 static void buildRadioSettings() {
   NodePrefs* prefs = the_mesh.getNodePrefs();
+  lv_obj_t* radio_card = setCard("Radio");
+  NodePrefs* radio_prefs = prefs;
+#if !defined(WADA_WEB)
+  constexpr bool radio_on_restart = false;
+#endif
+#if defined(WADA_WEB)
+  const bool radio_on_restart = the_mesh.radioAppliesOnRestart();
+  radio_prefs = the_mesh.radioPrefsForEdit();
+  const RadioProfileState profile_state = the_mesh.radioProfileState();
+  if (radio_on_restart) {
+    if (const NodePrefs* active = the_mesh.reportedRadioPrefs()) {
+      char summary[112];
+      snprintf(summary, sizeof summary, "Active: %.3f MHz / %.1f kHz / SF%u / CR 4/%u / %d dBm",
+               active->freq, active->bw, static_cast<unsigned>(active->sf),
+               static_cast<unsigned>(active->cr), static_cast<int>(active->tx_power_dbm));
+      setNote(radio_card, summary);
+    } else {
+      setNote(radio_card, "The radio has not reported an active profile.");
+    }
+    setNote(radio_card, "Settings below are used the next time WADAMESH starts.");
+  }
+  if (!radio_on_restart && profile_state == RadioProfileState::Fixed) {
+    char profile[96];
+    snprintf(profile, sizeof profile, "%.3f MHz / %.1f kHz / SF%u / CR 4/%u / %d dBm",
+             prefs->freq, prefs->bw, static_cast<unsigned>(prefs->sf),
+             static_cast<unsigned>(prefs->cr), static_cast<int>(prefs->tx_power_dbm));
+    setNote(radio_card, profile);
+    setNote(radio_card, "The uConsole radio uses the MeshCore settings loaded at startup.");
+  } else if (!radio_on_restart && profile_state == RadioProfileState::AwaitingNode) {
+    setNote(radio_card, "Connect to the Companion node, then reopen Radio & Mesh to view its profile.");
+  } else
+#endif
 
   // The radio itself: a community preset, or the numbers by hand. Every field applies
   // the whole group when it loses focus (saveRadioParamsCb), quietly until it is valid.
   {
-    lv_obj_t* c = setCard("Radio");
+    lv_obj_t* c = radio_card;
     static const size_t PRESET_OPT_SZ = 1200;
     static char* preset_opt_buf = (char*)psAlloc(PRESET_OPT_SZ);   // lazy PSRAM (keeps 1.2 KB out of internal .bss)
     if (preset_opt_buf) {
@@ -18973,8 +19029,10 @@ static void buildRadioSettings() {
       }
       preset_opt_buf[PRESET_OPT_SZ - 1] = '\0';
     }
-    const int match = displayedMeshRadioPreset(prefs);
-    g_set_modal.radio_preset_dd = setDropdownRow(c, "Community preset", "Picking one applies it straight away.",
+    const int match = displayedMeshRadioPreset(radio_prefs);
+    g_set_modal.radio_preset_dd = setDropdownRow(c, "Community preset",
+                                                 radio_on_restart ? "Picking one saves it for the next start."
+                                                                  : "Picking one applies it straight away.",
                                                  preset_opt_buf ? preset_opt_buf : "Custom (manual)",
                                                  match < 0 ? 0 : match + 1, radioPresetChangedCb);
 
@@ -18992,19 +19050,22 @@ static void buildRadioSettings() {
     g_set_modal.tx_ta      = setField(r2, "TX dBm", "TX", 4, setFieldW(4));
 #endif
     g_set_modal.airtime_ta = setField(r2, "AF", "AF", 6, setFieldW(4));
-    if (prefs) {
+    if (radio_prefs) {
       char buf[24];
-      snprintf(buf, sizeof(buf), "%.3f", prefs->freq); lv_textarea_set_text(g_set_modal.freq_ta, buf);
-      snprintf(buf, sizeof(buf), "%.1f", prefs->bw); lv_textarea_set_text(g_set_modal.bw_ta, buf);
-      snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(prefs->sf)); lv_textarea_set_text(g_set_modal.sf_ta, buf);
-      snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(prefs->cr)); lv_textarea_set_text(g_set_modal.cr_ta, buf);
-      snprintf(buf, sizeof(buf), "%d", static_cast<int>(prefs->tx_power_dbm)); lv_textarea_set_text(g_set_modal.tx_ta, buf);
-      snprintf(buf, sizeof(buf), "%.2f", prefs->airtime_factor); lv_textarea_set_text(g_set_modal.airtime_ta, buf);
+      snprintf(buf, sizeof(buf), "%.3f", radio_prefs->freq); lv_textarea_set_text(g_set_modal.freq_ta, buf);
+      snprintf(buf, sizeof(buf), "%.1f", radio_prefs->bw); lv_textarea_set_text(g_set_modal.bw_ta, buf);
+      snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(radio_prefs->sf)); lv_textarea_set_text(g_set_modal.sf_ta, buf);
+      snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(radio_prefs->cr)); lv_textarea_set_text(g_set_modal.cr_ta, buf);
+      snprintf(buf, sizeof(buf), "%d", static_cast<int>(radio_prefs->tx_power_dbm)); lv_textarea_set_text(g_set_modal.tx_ta, buf);
+      snprintf(buf, sizeof(buf), "%.2f", radio_prefs->airtime_factor); lv_textarea_set_text(g_set_modal.airtime_ta, buf);
     }
     lv_obj_t* const fields[] = { g_set_modal.freq_ta, g_set_modal.bw_ta, g_set_modal.sf_ta,
                                  g_set_modal.cr_ta, g_set_modal.tx_ta, g_set_modal.airtime_ta };
     for (lv_obj_t* ta : fields) lv_obj_add_event_cb(ta, saveRadioParamsCb, LV_EVENT_DEFOCUSED, nullptr);
-    setNote(c, "SF is the spreading factor, CR the coding rate, AF the airtime factor. A field applies when you leave it.");
+    if (radio_on_restart) setActionRow(c, UI_ICON_CHECK, "Save for next start", nullptr, saveRadioParamsCb);
+    setNote(c, radio_on_restart
+        ? "SF is the spreading factor, CR the coding rate, AF the airtime factor."
+        : "SF is the spreading factor, CR the coding rate, AF the airtime factor. A field applies when you leave it.");
     g_set_modal.radio_duty_val = setInfoRow(c, "Max duty cycle", "");
     g_set_modal.radio_toa_val  = setInfoRow(c, "Time on air", "");
     radioAirtimeRefresh();
@@ -19251,8 +19312,18 @@ static void buildExperimentalSettings() {
   lv_obj_t* c = setCard("Experimental");
   g_set_modal.exp_multi_sw  = setSwitchRow(c, "Multi ACKs", "Sends an extra copy of each ACK, so the sender is likelier to hear one.",
                                            prefs && prefs->multi_acks, nullptr);
-  g_set_modal.exp_repeat_sw = setSwitchRow(c, "Client repeat", "Forwards other nodes' packets, like a repeater. Costs airtime and battery.",
-                                           prefs && prefs->client_repeat, nullptr);
+#if defined(WADA_WEB)
+  const RadioProfileState profile_state = the_mesh.radioProfileState();
+  if (the_mesh.radioAppliesOnRestart() || profile_state != RadioProfileState::Editable) {
+    setNote(c, the_mesh.radioAppliesOnRestart() || profile_state == RadioProfileState::Fixed
+                  ? "Client repeat is disabled on uConsole."
+                                                        : "Connect to the Companion node to configure client repeat.");
+  } else
+#endif
+  {
+    g_set_modal.exp_repeat_sw = setSwitchRow(c, "Client repeat", "Forwards other nodes' packets, like a repeater. Costs airtime and battery.",
+                                             prefs && prefs->client_repeat, nullptr);
+  }
   g_set_modal.exp_boost_sw  = setSwitchRow(c, "RX boosted gain", "A little more receive sensitivity for a little more current.",
                                            prefs && prefs->rx_boosted_gain, nullptr);
   // "Duty meter" switched a Home duty-cycle line that Home no longer has (that row shows
@@ -19261,7 +19332,7 @@ static void buildExperimentalSettings() {
   // Each switch applies on toggle (the callback re-reads all three). Wired after the
   // initial state, so building the page saves nothing.
   lv_obj_t* const sws[] = { g_set_modal.exp_multi_sw, g_set_modal.exp_repeat_sw, g_set_modal.exp_boost_sw };
-  for (lv_obj_t* sw : sws) lv_obj_add_event_cb(sw, saveExperimentalCb, LV_EVENT_VALUE_CHANGED, nullptr);
+  for (lv_obj_t* sw : sws) if (sw) lv_obj_add_event_cb(sw, saveExperimentalCb, LV_EVENT_VALUE_CHANGED, nullptr);
 }
 
 // ---- Quick replies editor (Settings → Quick replies) -----------------------
@@ -86376,19 +86447,30 @@ void UITask::updateGpsLocation(unsigned long now) {
 
 bool UITask::setRadioParams(float freq_mhz, float bw_khz, uint8_t sf, uint8_t cr, int8_t tx_dbm, float airtime_factor) {
   if (!_node_prefs) return false;
+  NodePrefs* radio = _node_prefs;
+#if defined(WADA_WEB)
+  const bool radio_on_restart = the_mesh.radioAppliesOnRestart();
+  if (!radio_on_restart && the_mesh.radioProfileState() != RadioProfileState::Editable) return false;
+  radio = the_mesh.radioPrefsForEdit();
+#endif
   // Clamp TX to the radio's range here — the same bound the boot-time load applies — so a too-high
   // value is corrected the moment it's set + saved, not silently dropped on the next reboot.
   tx_dbm = constrain(tx_dbm, (int8_t)-9, (int8_t)MAX_LORA_TX_POWER);
 #if defined(USE_LR1110)
   freq_mhz = constrain(freq_mhz, 150.0f, 960.0f);
 #endif
-  _node_prefs->freq = freq_mhz;
-  _node_prefs->bw = bw_khz;
-  _node_prefs->sf = sf;
-  _node_prefs->cr = cr;
-  _node_prefs->tx_power_dbm = tx_dbm;
-  _node_prefs->airtime_factor = airtime_factor;
-  the_mesh.savePrefs();
+  radio->freq = freq_mhz;
+  radio->bw = bw_khz;
+  radio->sf = sf;
+  radio->cr = cr;
+  radio->tx_power_dbm = tx_dbm;
+  radio->airtime_factor = airtime_factor;
+  const bool saved = the_mesh.savePrefs();
+#if defined(WADA_WEB)
+  if (radio_on_restart) return saved;
+#else
+  (void)saved;
+#endif
   the_mesh.applyRadioFromPrefs();   // take effect immediately — no reboot needed
   return true;
 }
@@ -86440,7 +86522,10 @@ void UITask::setLocationTelemetryMode(uint8_t mode) {
 void UITask::setExperimentalFlags(uint8_t multi_acks, uint8_t client_repeat, uint8_t rx_boosted) {
   if (!_node_prefs) return;
   _node_prefs->multi_acks = multi_acks ? 1u : 0u;
-  _node_prefs->client_repeat = client_repeat ? 1u : 0u;
+#if defined(WADA_WEB)
+  if (!the_mesh.radioAppliesOnRestart() && the_mesh.radioProfileState() == RadioProfileState::Editable)
+#endif
+    _node_prefs->client_repeat = client_repeat ? 1u : 0u;
   _node_prefs->rx_boosted_gain = rx_boosted ? 1u : 0u;
   the_mesh.savePrefs();
   // Boosted gain is a radio register: set it now, the way the phone app's radio command

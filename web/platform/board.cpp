@@ -88,7 +88,8 @@ void wadaBoardBegin(const WadaBackendChoice& choice) {
   // The host clock is synced: a real time source. Tests (WADA_CLOCK_UNSET=1) leave it out,
   // so the UI runs as a device does before its first sync (rtc_clock.timeIsCurrent() false).
   if (!getenv("WADA_CLOCK_UNSET")) rtc_clock.setCurrentTime((uint32_t)time(nullptr));
-  the_mesh.begin(wadaCreateBackend(choice));   // the demo, or a companion node (BackendSelect.h)
+  // The uConsole setup uses the normal settings UI without connecting to a radio.
+  the_mesh.begin(choice.kind == "uconsole-config" ? nullptr : wadaCreateBackend(choice));
   // A node is set up already: the first-run wizard (name + LoRa region) would rename
   // and re-tune it. It is the demo's welcome only.
   if (choice.kind != "demo" && !touchPrefsGetSetupDone()) touchPrefsSetSetupDone(true);

@@ -5,6 +5,16 @@ the ClockworkPi uConsole with HackerGadgets AIO V2.
 
 This is an unofficial community adaptation.
 
+## First beta
+
+This source beta targets the ClockworkPi uConsole with a Raspberry Pi
+CM5 and HackerGadgets AIO V2 on Debian 13 ARM64. It builds a native
+SDL2 desktop application.
+
+WADAMESH installs its own Python environment and can reuse an existing
+MeshCore identity. Meshcore Console is optional. Live radio configuration
+is on the roadmap.
+
 ## Features
 
 - Native SDL2 desktop application
@@ -27,7 +37,6 @@ This is an unofficial community adaptation.
 | OS | REX Debian 13 Trixie |
 | Architecture | ARM64 |
 | AIO board package | 1.41 |
-| MeshCore-uConsole | 1.14.0 |
 | OpenHop Core | 1.1.3 |
 | Python | 3.13.5 |
 | SDL2 | 2.32.4 |
@@ -50,8 +59,9 @@ Other configurations have not been validated.
                  |
          AIO V2 SX1262 radio
 
-The backend uses the existing MeshCore-uConsole Python
-environment, radio configuration and node identity.
+The backend reads WADAMESH's saved radio settings at startup and
+uses OpenHop to drive the SX1262. It can reuse an existing MeshCore
+node identity.
 
 GPS data is obtained from the local GPSD service.
 Notification sounds are generated using SDL2 audio.
@@ -60,8 +70,6 @@ Notification sounds are generated using SDL2 audio.
 
 - REX Debian 13 ARM64
 - Configured HackerGadgets AIO V2 board
-- Working MeshCore-uConsole installation
-- Existing MeshCore node identity
 - SPI and GPIO access for the current user
 - Enabled LoRa radio
 - Running GPSD service for GPS functionality
@@ -71,14 +79,22 @@ hardware drivers or third-party APT repositories.
 
 ## Installation
 
-From the repository root, with the uconsole-edition
-branch checked out:
+From the extracted beta source or a checkout of the uConsole release tag:
 
     ./install_uconsole.sh
 
 Run the installer as a regular user, not as root.
 
-Missing build dependencies can be installed after confirmation.
+Missing Debian dependencies can be installed after confirmation. The
+installer checks for Git, CMake, Ninja, build-essential, pkg-config,
+Python 3 with development headers and venv support, libsdl2-dev,
+libgps-dev, GPSD, util-linux and iproute2.
+
+The installer creates a user-local environment at
+`~/.local/share/wadamesh/venv`. The pinned runtime in
+[`requirements-uconsole.txt`](requirements-uconsole.txt) uses OpenHop
+Core 1.1.3, spidev 3.8 and python-periphery 2.5.0. The requirements file
+also pins the transitive Python dependencies.
 
 The installer enables these CMake options:
 
@@ -90,13 +106,25 @@ or use:
 
     ./start_wadamesh.sh
 
-Do not run WADAMESH and MeshCore-uConsole simultaneously.
-Both applications require exclusive radio access.
+Close any other application that uses the AIO V2 radio before starting
+WADAMESH. On first run, if the radio settings are missing or invalid,
+WADAMESH opens in configuration mode. Choose a suitable preset or save
+manual settings, then close and reopen WADAMESH to start the radio.
+
+### Node identity
+
+On the first radio start, WADAMESH uses a valid existing identity at
+`~/.local/share/wadamesh/identity.key`, or reuses the original Meshcore
+Console identity in place if it exists. If neither exists, OpenHop
+generates a new identity and WADAMESH saves it as a 32-byte file with
+mode `0600`. An invalid identity stops startup and is kept intact.
+
+### Optional Meshcore Console coordination
 
 For coordinated access, start the original Meshcore Console
-through the wrapper below, from this repository:
+through the wrapper below, from this repository, if it is installed:
 
-    /opt/venvs/meshcore-uconsole/bin/python ./uconsole_radio_lock.py
+    "$HOME/.local/share/wadamesh/venv/bin/python" ./uconsole_radio_lock.py
 
 The wrapper and the WADAMESH backend use the same per-user
 lock. The second application exits with a message if the
@@ -110,9 +138,9 @@ To use the wrapper from the desktop menu, copy the packaged
 `/usr/share/applications/meshcore-console.desktop` to
 `~/.local/share/applications/meshcore-console.desktop`, preserving
 any existing user override. In the copy, set `Exec` to the following,
-substituting the absolute path to this repository:
+substituting your absolute paths:
 
-    Exec=/opt/venvs/meshcore-uconsole/bin/python "/absolute/path/to/wadamesh/uconsole_radio_lock.py"
+    Exec="/home/USER/.local/share/wadamesh/venv/bin/python" "/absolute/path/to/wadamesh/uconsole_radio_lock.py"
 
 To restore the packaged menu entry, rename the user override:
 
@@ -125,14 +153,26 @@ Linux user through the supported entry points.
 
 ## Radio configuration
 
-The backend uses the existing MeshCore-uConsole radio
-configuration and node identity.
+In **Settings > Radio & Mesh**, choose an original community preset
+or enter the radio parameters manually and select **Save for next start**.
+WADAMESH validates the selection before saving manual values, importing radio
+settings from a backup, and starting the radio. The page shows the active
+settings separately from the editable settings for the next start.
 
-The initial radio frequency is restricted to
-869.400-869.650 MHz.
+The beta retains the existing preset windows (433.05–434.79 MHz,
+869.4–869.65 MHz and 902–928 MHz) and checks that the occupied bandwidth fits
+inside a window. All 21 original community presets are available.
+HackerGadgets lists 860–960 MHz in the
+[AIO V2 product specifications](https://hackergadgets.com/products/uconsole-aio-v2).
+Its [combined AIO V1/V2 setup guide](https://hackergadgets.com/pages/hackergadgets-uconsole-rtl-sdr-lora-gps-rtc-usb-hub-all-in-one-extension-board-setup-guide)
+also mentions a 433/915 MHz antenna. The antenna listing alone does not
+establish 433 MHz support for the AIO V2 RF path. The current preset windows
+are compatibility limits, not a hardware certification of each range.
 
-Users must comply with local regulations regarding
-frequency, transmit power, antenna gain and duty cycle.
+The operator is responsible for selecting settings that comply with
+local rules for frequency, transmit power, antenna gain and duty cycle.
+Technical validation does not certify a community preset or a manual
+configuration for use at a particular location.
 
 ## GPS
 
@@ -175,8 +215,8 @@ Application logs:
 Contacts and channels are saved periodically and
 during normal backend shutdown.
 
-The original MeshCore identity and configuration
-remain in their existing locations.
+Existing Meshcore Console files remain in their original locations.
+The radio settings used by WADAMESH come from its own preferences.
 
 Back up both applications' data before major updates.
 
@@ -184,6 +224,11 @@ Never commit private keys, channel secrets, messages
 or personal configuration files to Git.
 
 ## Updates
+
+For this beta, follow the installation instructions for each new source
+release. `update_uconsole.sh` is a developer tool for maintaining the
+`uconsole-edition` branch against the original WADAMESH repository configured
+as `origin`. It checks or merges `origin/main`.
 
 Check for upstream changes:
 
@@ -208,9 +253,13 @@ data or compiled binaries.
 ## Security
 
 The companion TCP server listens on localhost only.
-The interface is not authenticated.
+The interface is not authenticated. Local clients can access ordinary
+Companion features. Use the beta only on a trusted host.
 
 Do not expose port 5000 to external networks.
+
+The uConsole backend disables Companion requests to export or import the
+private identity, sign arbitrary data, or change radio tuning at runtime.
 
 Application data, logs and backups may contain sensitive
 information, including private keys and channel secrets.
@@ -222,6 +271,8 @@ information, including private keys and channel secrets.
 - Actual upstream merge and update is untested.
 - GPSD connectivity is verified, but a valid satellite
   fix still requires validation.
+- The notification volume preview was tested. The full audio notification
+  matrix has not yet been verified.
 - Not all original WADAMESH hardware features are available.
 - Battery status integration is not implemented.
 - Backend runtime settings and queued messages are
@@ -231,7 +282,9 @@ information, including private keys and channel secrets.
 ## Project structure
 
     uconsole_backend.py     Radio backend
+    uconsole_radio_lock.py  Shared radio lock and Meshcore Console wrapper
     uconsole_storage.py     Persistent storage
+    requirements-uconsole.txt  Pinned Python runtime dependencies
     start_wadamesh.sh       Application launcher
     install_uconsole.sh     Installation script
     update_uconsole.sh      Upstream update script
@@ -253,8 +306,8 @@ https://hackergadgets.com/
 
 ## License
 
-The original WADAMESH project is licensed under GPLv3.
-See LICENSE and individual source file notices.
+WADAMESH is licensed under GPL-3.0-or-later.
+See LICENSE, NOTICE, and individual source file notices.
 
 MeshCore-uConsole and OpenHop Core are MIT-licensed.
 

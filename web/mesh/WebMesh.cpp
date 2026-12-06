@@ -3,6 +3,7 @@
 // src/MyMesh.h one for one (same return values, same UI callbacks in the same order),
 // so the UI cannot tell this mirror from a device's. Network work goes to the backend.
 #include "WebMesh.h"
+#include "UConsoleRadioValidation.h"
 #if defined(WADA_ZERO)
 // web/zero/zero_ctl.cpp: wadamesh-cli's `tail` and the on-message hook.
 void zeroOnIncoming(int kind, const char* from, int channel_idx, const char* where, const char* text,
@@ -14,6 +15,7 @@ void zeroOnIncoming(int kind, const char* from, int channel_idx, const char* whe
 #include "helpers/esp32/TouchPrefsStore.h"
 #include "helpers/UiRequestSlot.h"
 #include <ArduinoJson.h>
+#include <cstdlib>
 #include <math.h>
 
 namespace {
@@ -22,6 +24,38 @@ const char* k_prefs_path = "/web_node_prefs";   // NodePrefs blob (versioned by 
 // doubles. The device keeps it next to its prefs (DataStore::savePrefs); without this
 // a typed position was gone after every reload.
 const char* k_pos_path = "/web_node_pos";
+
+bool readNodePrefs(NodePrefs& prefs) {
+  File f = SPIFFS.open(k_prefs_path, "r");
+  if (!f) return false;
+  const bool ok = f.size() == sizeof prefs &&
+      f.read(reinterpret_cast<uint8_t*>(&prefs), sizeof prefs) == (int)sizeof prefs;
+  f.close();
+  return ok;
+}
+
+void copyRadioPrefs(NodePrefs& to, const NodePrefs& from) {
+  to.freq = from.freq;
+  to.bw = from.bw;
+  to.sf = from.sf;
+  to.cr = from.cr;
+  to.tx_power_dbm = from.tx_power_dbm;
+  to.airtime_factor = from.airtime_factor;
+}
+
+bool validUConsoleBackupRadio(JsonObjectConst root, const NodePrefs& saved) {
+  const auto radio = root["radio_settings"].as<JsonObjectConst>();
+  const auto af = root["wadamesh_settings"]["airtime_factor"];
+  const auto freq = radio["frequency"], bw = radio["bandwidth"];
+  const auto sf = radio["spreading_factor"], cr = radio["coding_rate"], tx = radio["tx_power"];
+  if (freq.isNull() && bw.isNull() && sf.isNull() && cr.isNull() && tx.isNull() && af.isNull()) return true;
+  if ((!freq.isNull() && !freq.is<float>()) || (!bw.isNull() && !bw.is<float>()) ||
+      (!sf.isNull() && !sf.is<int>()) || (!cr.isNull() && !cr.is<int>()) ||
+      (!tx.isNull() && !tx.is<int>()) || (!af.isNull() && !af.is<float>())) return false;
+  return uconsoleRadioValuesValid(freq | saved.freq, bw | saved.bw,
+      sf | static_cast<int>(saved.sf), cr | static_cast<int>(saved.cr),
+      tx | static_cast<int>(saved.tx_power_dbm), af | saved.airtime_factor);
+}
 
 int b64val(char c) {
   if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -89,7 +123,7 @@ MyMesh::MyMesh(mesh::RTCClock& rtc, AbstractUITask* ui) : _rtc(&rtc), _ui(ui) {
   memset(_heard, 0, sizeof _heard);
 }
 
-void MyMesh::loadPrefs() {
+bool MyMesh::loadPrefs() {
   // Defaults: src/MyMesh.cpp's constructor values.
   _prefs = NodePrefs{};
   _prefs.airtime_factor = 1.0f;
@@ -101,18 +135,45 @@ void MyMesh::loadPrefs() {
   _prefs.tx_power_dbm = LORA_TX_POWER;
   _prefs.rx_boosted_gain = 1;
   _prefs.autoadd_max_hops = 64;
-  File f = SPIFFS.open(k_prefs_path, "r");
-  if (f) {
-    NodePrefs p{};
-    if (f.size() == sizeof p && f.read((uint8_t*)&p, sizeof p) == (int)sizeof p) _prefs = p;
-    f.close();
-  }
+  NodePrefs saved{};
+  if (!readNodePrefs(saved)) return false;
+  _prefs = saved;
+  return true;
+}
+
+bool MyMesh::printUConsoleRadioProfile() {
+  if (!SPIFFS.begin()) return false;
+  NodePrefs p{};
+  if (!readNodePrefs(p) || !uconsoleRadioValuesValid(
+      p.freq, p.bw, p.sf, p.cr, p.tx_power_dbm, p.airtime_factor)) return false;
+
+  JsonDocument profile;
+  profile["frequency"] = lround(p.freq * 1000.0) * 1000;
+  profile["bandwidth"] = lround(p.bw * 1000.0);
+  profile["spreading_factor"] = p.sf;
+  profile["coding_rate"] = p.cr;
+  profile["tx_power"] = p.tx_power_dbm;
+  profile["airtime_factor"] = p.airtime_factor;
+  profile["node_name"] = std::string(p.node_name, strnlen(p.node_name, sizeof p.node_name));
+  profile["path_hash_mode"] = p.path_hash_mode;
+  profile["flood_region"] = std::string(p.default_scope_name, strnlen(p.default_scope_name, sizeof p.default_scope_name));
+  std::string output;
+  serializeJson(profile, output);
+  return puts(output.c_str()) >= 0;
+}
+
+bool MyMesh::writePrefs() {
+  NodePrefs saved = _prefs;
+  if (_radio_on_restart) copyRadioPrefs(saved, _next_radio_prefs);
+  File f = SPIFFS.open(k_prefs_path, "w");
+  if (!f) return false;
+  const bool ok = f.write(reinterpret_cast<const uint8_t*>(&saved), sizeof saved) == sizeof saved;
+  f.close();
+  return ok;
 }
 
 bool MyMesh::savePrefs() {
-  File f = SPIFFS.open(k_prefs_path, "w");
-  bool ok = false;
-  if (f) { ok = f.write((const uint8_t*)&_prefs, sizeof _prefs) == sizeof _prefs; f.close(); }
+  bool ok = writePrefs();
   File pf = SPIFFS.open(k_pos_path, "w");
   if (pf) {
     const double pos[2] = {sensors.node_lat, sensors.node_lon};
@@ -125,7 +186,15 @@ bool MyMesh::savePrefs() {
 
 void MyMesh::begin(MeshBackend* backend) {
   _backend = backend;
-  loadPrefs();
+  const bool loaded = loadPrefs();
+#if !defined(__EMSCRIPTEN__)
+  const char* standalone = std::getenv("WADA_UCONSOLE_STANDALONE");
+  _radio_on_restart = standalone && strcmp(standalone, "1") == 0;
+#endif
+  if (_radio_on_restart) {
+    _next_radio_prefs = _prefs;
+    if (!loaded) _next_radio_prefs.freq = 0; // Require an explicit selection on first run.
+  }
   File pf = SPIFFS.open(k_pos_path, "r");
   if (pf) {
     double pos[2] = {0, 0};
@@ -431,7 +500,9 @@ void MyMesh::uiExportBackup(Print& out, double node_lat, double node_lon) {
       else out.write((uint8_t)c);
     }
   };
-  const NodePrefs* p = &_prefs;
+  NodePrefs exported = _prefs;
+  if (_radio_on_restart) copyRadioPrefs(exported, _next_radio_prefs);
+  const NodePrefs* p = &exported;
   char l[256];
   out.print("{\n  \"name\": \""); esc(p->node_name); out.print("\",\n");
   out.print("  \"public_key\": \""); hex(self_id.pub_key, 32); out.print("\",\n");
@@ -530,6 +601,7 @@ bool MyMesh::uiImportBackup(Stream& in, uint8_t sections, bool replace_channels,
   if (deserializeJson(doc, in)) return false;
   JsonObjectConst root = doc.as<JsonObjectConst>();
   if (root.isNull()) return false;
+  if (_radio_on_restart && (sections & 0x02) && !validUConsoleBackupRadio(root, _next_radio_prefs)) return false;
   bool dirty = false;
   if (sections & 0x01) {
     const char* nm = root["name"].as<const char*>();
@@ -537,12 +609,14 @@ bool MyMesh::uiImportBackup(Stream& in, uint8_t sections, bool replace_channels,
   }
   if (sections & 0x02) {
     JsonObjectConst r = root["radio_settings"].as<JsonObjectConst>();
-    if (!r.isNull()) {
-      if (!r["frequency"].isNull())        { _prefs.freq = r["frequency"].as<float>(); dirty = true; }
-      if (!r["bandwidth"].isNull())        { _prefs.bw = r["bandwidth"].as<float>(); dirty = true; }
-      if (!r["spreading_factor"].isNull()) { _prefs.sf = (uint8_t)r["spreading_factor"].as<int>(); dirty = true; }
-      if (!r["coding_rate"].isNull())      { _prefs.cr = (uint8_t)r["coding_rate"].as<int>(); dirty = true; }
-      if (!r["tx_power"].isNull())         { _prefs.tx_power_dbm = (int8_t)r["tx_power"].as<int>(); dirty = true; }
+    const bool radio_editable = _radio_on_restart || radioProfileState() == RadioProfileState::Editable;
+    NodePrefs& radio = *radioPrefsForEdit();
+    if (radio_editable && !r.isNull()) {
+      if (!r["frequency"].isNull())        { radio.freq = r["frequency"].as<float>(); dirty = true; }
+      if (!r["bandwidth"].isNull())        { radio.bw = r["bandwidth"].as<float>(); dirty = true; }
+      if (!r["spreading_factor"].isNull()) { radio.sf = (uint8_t)r["spreading_factor"].as<int>(); dirty = true; }
+      if (!r["coding_rate"].isNull())      { radio.cr = (uint8_t)r["coding_rate"].as<int>(); dirty = true; }
+      if (!r["tx_power"].isNull())         { radio.tx_power_dbm = (int8_t)r["tx_power"].as<int>(); dirty = true; }
     }
     JsonObjectConst w = root["wadamesh_settings"].as<JsonObjectConst>();
     if (!w.isNull()) {
@@ -553,7 +627,7 @@ bool MyMesh::uiImportBackup(Stream& in, uint8_t sections, bool replace_channels,
       };
       if (!w["airtime_factor"].isNull()) {
         const float af = w["airtime_factor"].as<float>();
-        if (af >= 0.0f && af <= 9.0f) { _prefs.airtime_factor = af; dirty = true; }
+        if (af >= 0.0f && af <= 9.0f) { radio.airtime_factor = af; dirty = true; }
       }
       u8("rx_boosted_gain", _prefs.rx_boosted_gain, 1);
       u8("multi_acks", _prefs.multi_acks, 255);
@@ -568,7 +642,7 @@ bool MyMesh::uiImportBackup(Stream& in, uint8_t sections, bool replace_channels,
       u8("path_hash_mode", _prefs.path_hash_mode, 255);
       if (!w["gps_interval"].isNull()) { _prefs.gps_interval = w["gps_interval"].as<uint32_t>(); dirty = true; }
       u8("buzzer_quiet", _prefs.buzzer_quiet, 1);
-      u8("client_repeat", _prefs.client_repeat, 255);
+      if (!_radio_on_restart && radio_editable) u8("client_repeat", _prefs.client_repeat, 255);
       if (!w["rx_delay_base"].isNull()) {
         const float rd = w["rx_delay_base"].as<float>();
         if (rd >= 0.0f && rd <= 20.0f) { _prefs.rx_delay_base = rd; dirty = true; }
@@ -1008,6 +1082,7 @@ void MyMesh::beSelfInfo(const NodePrefs& np, const uint8_t pub_key[32], int32_t 
   _prefs.sf = np.sf;
   _prefs.cr = np.cr;
   _prefs.tx_power_dbm = np.tx_power_dbm;
+  _radio_reported = true;
   _prefs.multi_acks = np.multi_acks;
   _prefs.manual_add_contacts = np.manual_add_contacts;
   _prefs.advert_loc_policy = np.advert_loc_policy;
@@ -1031,8 +1106,7 @@ void MyMesh::beSelfInfo(const NodePrefs& np, const uint8_t pub_key[32], int32_t 
     sensors.node_lon = _node_pos_lon;
   }
   // Keep the local copy in step without echoing it back to the node.
-  File f = SPIFFS.open(k_prefs_path, "w");
-  if (f) { f.write((const uint8_t*)&_prefs, sizeof _prefs); f.close(); }
+  writePrefs();
   if (_ui) _ui->onThreadsChanged();
 }
 
@@ -1185,6 +1259,7 @@ void MyMesh::beRegionsReply(const uint8_t pub_key[32], const uint8_t* data, size
 }
 
 void MyMesh::beLinkState(bool up, const char* detail) {
+  if (!up) _radio_reported = false;
   char line[160];
   snprintf(line, sizeof line, "%s: %s", up ? "Connected" : "Disconnected", detail ? detail : "");
   Serial.printf("[web] companion %s\n", line);

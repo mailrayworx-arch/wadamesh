@@ -51,7 +51,7 @@ class PersistentStorage:
             finally:
                 os.close(dir_fd)
 
-            print(f"Gespeichert: {filename}")
+            print(f"Saved: {filename}")
 
         finally:
             if os.path.exists(tmp):
@@ -80,8 +80,8 @@ class PersistentStorage:
                 )
             )
 
-        print(f"Kontakte geladen: {len(contacts)}")
-        print(f"Kanaele geladen: {len(channels)}")
+        print(f"Contacts loaded: {len(contacts)}")
+        print(f"Channels loaded: {len(channels)}")
 
     def save(self):
         contacts = self.companion.contacts.to_dicts()

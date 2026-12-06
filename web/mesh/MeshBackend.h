@@ -97,6 +97,8 @@ public:
   virtual void beTerminalLine(const char* text) = 0;
 };
 
+enum class RadioProfileState { Editable, AwaitingNode, Fixed };
+
 class MeshBackend {
 public:
   // What a send returns: the MSG_SEND_* codes of BaseChatMesh.
@@ -160,6 +162,7 @@ public:
   // True once the backend has the node's own settings (until then the stand-in's
   // prefs are placeholders and must not be written to a node).
   virtual bool ownsPrefs() const { return false; }
+  virtual RadioProfileState radioProfileState() const { return RadioProfileState::Editable; }
 
   // Radio counters, for the About/Radio pages (0 when the backend cannot know).
   virtual uint32_t packetsRecv() const { return 0; }

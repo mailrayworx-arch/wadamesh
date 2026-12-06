@@ -102,6 +102,13 @@ public:
   mesh::LocalIdentity self_id;
   const uint8_t* getSelfPubKey() const { return self_id.pub_key; }
   NodePrefs* getNodePrefs() { return &_prefs; }
+  bool radioAppliesOnRestart() const { return _radio_on_restart; }
+  NodePrefs* radioPrefsForEdit() { return _radio_on_restart ? &_next_radio_prefs : &_prefs; }
+  const NodePrefs* reportedRadioPrefs() const { return _radio_reported ? &_prefs : nullptr; }
+  static bool printUConsoleRadioProfile();
+  RadioProfileState radioProfileState() const {
+    return _backend ? _backend->radioProfileState() : RadioProfileState::Editable;
+  }
 #if defined(WADA_ZERO)
   // Cardputer Zero's wadamesh-cli: a message it sent shows in the UI's history too.
   void zeroRecordSentChannel(int idx, const char* text) { beOutgoingChannel(idx, text); }
@@ -316,7 +323,8 @@ private:
   void trackSentFp(uint32_t fp);
   void stashRxMeta(bool for_channel, const uint8_t* key_or_hash, uint8_t path_len);
 
-  void loadPrefs();
+  bool loadPrefs();
+  bool writePrefs();
   void syncAdvertPosition(uint32_t now_ms);   // this computer's position -> the node, when shared
   int  channelIdxOf(const mesh::GroupChannel& ch) const;
   void noteHeard(const ContactInfo& c);
@@ -325,6 +333,9 @@ private:
   AbstractUITask* _ui;
   MeshBackend* _backend = nullptr;
   NodePrefs _prefs{};
+  NodePrefs _next_radio_prefs{};
+  bool _radio_on_restart = false;
+  bool _radio_reported = false;
   // The position the node holds as far as we know (its SELF_INFO, or what we last told
   // it), undisplaced; a local position that differs from it is what syncAdvertPosition sends.
   double _node_pos_lat = 0, _node_pos_lon = 0;

@@ -20,6 +20,7 @@
 #include "WebInput.h"
 #include "WebPlatform.h"
 #include "BackendSelect.h"
+#include "WebMesh.h"
 #include "wada_host.h"
 #if defined(WADA_SIM_PAGER)
 void simPagerHoldKey(uint8_t c, uint32_t ms);   // web/sim_pager/SimPager.cpp
@@ -259,6 +260,12 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     if (a == "--headless") headless = true;
+    else if (a == "--print-uconsole-radio-profile") return MyMesh::printUConsoleRadioProfile() ? 0 : 3;
+    else if (a == "--configure-uconsole-radio") {
+      choice.kind = "uconsole-config";
+      setenv("WADA_UCONSOLE_STANDALONE", "1", 1);
+      setenv("WADA_NET", "0", 1);
+    }
     else if (a == "--script" && i + 1 < argc) script_path = argv[++i];
     else if (a == "--shots" && i + 1 < argc) s_shot_dir = argv[++i];
     else if (a == "--scale" && i + 1 < argc) scale = atoi(argv[++i]);

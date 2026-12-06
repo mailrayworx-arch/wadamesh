@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # WADAMESH uConsole Edition installer
 # Target: Debian 13 ARM64 / CM5 / HackerGadgets AIO V2
-# Requires an existing configured MeshCore-uConsole installation.
+# Requires a configured HackerGadgets AIO V2 board.
 
 set -euo pipefail
+umask 077
 
 APP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DATA_DIR="$HOME/.local/share/wadamesh"
 DESKTOP_DIR="$HOME/.local/share/applications"
-PYTHON="/opt/venvs/meshcore-uconsole/bin/python"
+VENV_DIR="$DATA_DIR/venv"
+PYTHON="$VENV_DIR/bin/python"
 
 fail() {
     echo "ERROR: $*" >&2
@@ -34,7 +36,9 @@ step "Checking source files"
 for file in \
     web/CMakeLists.txt \
     web/fetch-deps.sh \
+    requirements-uconsole.txt \
     start_wadamesh.sh \
+    uconsole_aio.py \
     uconsole_backend.py \
     uconsole_radio_lock.py \
     uconsole_storage.py
@@ -51,36 +55,6 @@ fi
 if pgrep -f '[u]console_backend.py' >/dev/null; then
     fail "Stop the WADAMESH backend first."
 fi
-
-step "Checking MeshCore environment"
-
-[[ -x "$PYTHON" ]] || fail "MeshCore Python environment not found."
-
-"$PYTHON" - <<'PY'
-from importlib.metadata import version
-
-required = {
-    "meshcore-uconsole": "1.14.0",
-    "openhop-core": "1.1.3",
-}
-
-for package, expected in required.items():
-    installed = version(package)
-    print(f"{package}: {installed}")
-
-    if installed != expected:
-        raise SystemExit(
-            f"Unsupported version: {package}. "
-            f"Expected {expected}, found {installed}."
-        )
-
-from meshcore_console.radio_cli import load_saved_runtime_config
-from meshcore_console.meshcore.runtime import create_radio
-from openhop_core.companion.companion_radio import CompanionRadio
-from openhop_core.companion.frame_server.server import CompanionFrameServer
-
-print("Backend imports OK")
-PY
 
 step "Checking hardware permissions"
 
@@ -108,6 +82,8 @@ PACKAGES=(
     build-essential
     pkg-config
     python3
+    python3-dev
+    python3-venv
     libsdl2-dev
     libgps-dev
     gpsd
@@ -137,10 +113,20 @@ else
     echo "All required system packages installed."
 fi
 
-step "Fetching upstream dependencies"
-
 cd "$APP_DIR"
 export PATH="/usr/bin:/bin:$PATH"
+
+step "Preparing the WADAMESH Python environment"
+
+if [[ ! -x "$PYTHON" ]]; then
+    python3 -m venv "$VENV_DIR"
+fi
+
+"$PYTHON" -m pip --disable-pip-version-check install --requirement requirements-uconsole.txt
+"$PYTHON" -m pip --disable-pip-version-check check
+"$PYTHON" -B ./uconsole_backend.py --help >/dev/null
+
+step "Fetching upstream dependencies"
 
 bash web/fetch-deps.sh
 
@@ -194,4 +180,4 @@ step "Installation complete"
 
 echo "WADAMESH uConsole Edition is ready."
 echo "Start WADAMESH from your application menu."
-echo "Do not run MeshCore-uConsole at the same time."
+echo "Close any other application that uses the AIO V2 radio before starting WADAMESH."

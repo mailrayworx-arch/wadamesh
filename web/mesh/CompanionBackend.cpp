@@ -400,6 +400,10 @@ public:
 
   // ---- configuration written back to the node -----------------------------------------
   bool ownsPrefs() const override { return _have_self; }
+  RadioProfileState radioProfileState() const override {
+    if (!_ready) return RadioProfileState::AwaitingNode;
+    return _fixed_radio_profile ? RadioProfileState::Fixed : RadioProfileState::Editable;
+  }
   bool busy() const override { return _t && _t->isConnected() && (_inflight || !_q.empty()); }
   void prefsChanged(const NodePrefs& p) override {
     if (!_have_self || !_ready) return;   // nothing to compare against yet: never write placeholders
@@ -410,7 +414,8 @@ public:
       send(f, nullptr);
       StrHelper::strncpy(b.node_name, p.node_name, sizeof b.node_name);
     }
-    if (fabsf(p.freq - b.freq) > 0.0005f || fabsf(p.bw - b.bw) > 0.0005f || p.sf != b.sf || p.cr != b.cr) {
+    if (!_fixed_radio_profile &&
+        (fabsf(p.freq - b.freq) > 0.0005f || fabsf(p.bw - b.bw) > 0.0005f || p.sf != b.sf || p.cr != b.cr)) {
       std::vector<uint8_t> f = {CMD_SET_RADIO_PARAMS};
       wr32(f, (uint32_t)lroundf(p.freq * 1000.0f));
       wr32(f, (uint32_t)lroundf(p.bw * 1000.0f));
@@ -420,7 +425,7 @@ public:
       send(f, nullptr);
       b.freq = p.freq; b.bw = p.bw; b.sf = p.sf; b.cr = p.cr;
     }
-    if (p.tx_power_dbm != b.tx_power_dbm) {
+    if (!_fixed_radio_profile && p.tx_power_dbm != b.tx_power_dbm) {
       send({CMD_SET_RADIO_TX_POWER, (uint8_t)p.tx_power_dbm}, nullptr);
       b.tx_power_dbm = p.tx_power_dbm;
     }
@@ -625,6 +630,7 @@ private:
     char build[13] = {0}, model[41] = {0};
     if (n >= 20) memcpy(build, r + 8, 12);
     if (n >= 60) memcpy(model, r + 20, 40);
+    _fixed_radio_profile = strcmp(model, "uConsole AIO V2") == 0;
     _node_prefs.client_repeat = n > 80 ? r[80] : 0;
     _node_prefs.path_hash_mode = n > 81 ? r[81] : 0;
     fprintf(stderr, "[companion] node: %s, firmware %s (%s), protocol v%u, %u channel slots\n", model,
@@ -1051,6 +1057,7 @@ private:
   uint32_t _deadline = 0;
 
   bool _link_up = false, _ready = false, _have_self = false;
+  bool _fixed_radio_profile = false;
   uint32_t _handshake_retry_at = 0;
   uint8_t _proto_ver = 0, _max_channels = 8;
   int _n_channels = 0;
