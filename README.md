@@ -1,3 +1,30 @@
+# WADAMESH uConsole Edition
+
+This unofficial, independently maintained port brings WADAMESH to the
+**ClockworkPi uConsole with a Raspberry Pi CM5 and a HackerGadgets AIO V2**.
+Beta 1 is an experimental source release tested on Debian 13 ARM64.
+
+## Quick installation
+
+Use a regular user account on a configured AIO V2 system with LoRa enabled
+and SPI and GPIO access. With Git installed, run the following in a terminal.
+
+```bash
+git clone --branch uconsole-beta-1 https://github.com/mailrayworx-arch/wadamesh.git wadamesh-uconsole
+cd wadamesh-uconsole
+./install_uconsole.sh
+```
+
+Open **WADAMESH** from the application menu or run `./start_wadamesh.sh`.
+If prompted on first launch, save a suitable radio profile and restart WADAMESH.
+MeshCore Console is optional.
+
+**[Full uConsole guide](README_UCONSOLE.md)** · **[GitHub Beta 1 release](https://github.com/mailrayworx-arch/wadamesh/releases/tag/uconsole-beta-1)**
+
+The original WADAMESH documentation follows below.
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/wadamesh-readme-dark.svg">
