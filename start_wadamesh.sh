@@ -3,12 +3,24 @@
 
 set -e
 
+# Restrict access to newly created application files
+umask 077
+
 APP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DATA_DIR="$HOME/.local/share/wadamesh"
 LOG_DIR="$DATA_DIR/logs"
 PYTHON="/opt/venvs/meshcore-uconsole/bin/python"
 
 mkdir -p "$LOG_DIR"
+
+# Protect application data and existing log files
+chmod 700 "$DATA_DIR" "$LOG_DIR"
+
+for logfile in "$LOG_DIR/backend.log" "$LOG_DIR/gui.log"; do
+    if [ -f "$logfile" ]; then
+        chmod 600 "$logfile"
+    fi
+done
 
 cd "$APP_DIR"
 
