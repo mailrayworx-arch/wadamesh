@@ -691,7 +691,8 @@
 // consumed it, so it was silent rather than broken, but any future `#if CAP_SOUND`
 // would have compiled sound out everywhere. Every macro tested here is a -D on the
 // compiler command line, so they are all genuinely visible at this point.
-#if defined(HAS_TDECK_GT911) || defined(HELTEC_V4_BUZZER_PIN) || defined(TLORA_PAGER) || \
+#if defined(WADA_AUDIO) || \
+    defined(HAS_TDECK_GT911) || defined(HELTEC_V4_BUZZER_PIN) || defined(TLORA_PAGER) || \
     defined(THINKNODE_M9_BUZZER_PIN) || defined(HAS_TDISPLAY_P4) || defined(HAS_TDECK_MAX) || \
     defined(HAS_WIO_TRACKER_L2)
   #define CAP_SOUND 1

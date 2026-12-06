@@ -1,3 +1,7 @@
+#if defined(WADA_AUDIO)
+#include "WebAudio.h"
+#endif
+
 #include "UITask.h"
 #include "TouchSleep.h"
 #include "ChatHashtag.h"
@@ -2857,7 +2861,9 @@ static inline void uiPlaySlot(int slot) {
 #if CAP_LUA_AUDIO
   if (luaAudioActive()) return;
 #endif
-#if defined(HAS_TDECK_GT911)
+#if defined(WADA_AUDIO)
+  wadaPlaySound(slot, touchPrefsGetSoundVolume());
+#elif defined(HAS_TDECK_GT911)
   tdeckPlayNotifySlot(slot);
 #elif defined(HAS_TDECK_MAX)
   maxPlayNotifySlot(slot);
@@ -15647,7 +15653,8 @@ static void toggleMentionSoundCb(lv_event_t* e) {
 #endif
   }
 }
-#if defined(HAS_TDECK_GT911) || defined(HAS_TANMATSU) || defined(TLORA_PAGER) || defined(HAS_TDISPLAY_P4) || defined(HAS_TDECK_MAX) || \
+#if defined(WADA_AUDIO) || \
+    defined(HAS_TDECK_GT911) || defined(HAS_TANMATSU) || defined(TLORA_PAGER) || defined(HAS_TDISPLAY_P4) || defined(HAS_TDECK_MAX) || \
     defined(HAS_WIO_TRACKER_L2) || defined(THINKNODE_M9_BUZZER_PIN)
 // Volume +/- step buttons (user_data = step, e.g. +10 / -10). Clamps 0..100,
 // updates the readout, previews. Simpler + more reliable than a drag slider.
@@ -21678,7 +21685,7 @@ static void buildSoundPage() {
   {
     lv_obj_t* c = setCard("Sound");
     setSwitchRow(c, "Sound", "Off silences everything below.", g_lv.task && !g_lv.task->isBuzzerQuiet(), toggleBuzzerCb);
-#if defined(HAS_UI_SOUND)
+#if defined(HAS_UI_SOUND) && !defined(WADA_AUDIO)
     setSwitchRow(c, "Loud alerts", "A higher-pitched chime, louder on most buzzers.",
 #if defined(ESP32)
                  touchPrefsGetLoudAlerts(),
@@ -21687,7 +21694,8 @@ static void buildSoundPage() {
 #endif
                  toggleLoudAlertsCb);
 #endif
-#if defined(HAS_TDECK_GT911) || defined(HAS_TANMATSU) || defined(TLORA_PAGER) || defined(HAS_TDISPLAY_P4) || defined(HAS_TDECK_MAX) || \
+#if defined(WADA_AUDIO) || \
+    defined(HAS_TDECK_GT911) || defined(HAS_TANMATSU) || defined(TLORA_PAGER) || defined(HAS_TDISPLAY_P4) || defined(HAS_TDECK_MAX) || \
     defined(HAS_WIO_TRACKER_L2) || defined(THINKNODE_M9_BUZZER_PIN)
     s_vol_val_lbl = setStepperRow(c, "Volume", nullptr, LV_SYMBOL_MINUS, LV_SYMBOL_PLUS,
                                   volumeStepCb, volumeStepCb, (void*)(intptr_t)-10, (void*)(intptr_t)10);
@@ -86105,6 +86113,8 @@ bool UITask::getLocalEnvSummary(char* buf, size_t cap) const {
 #endif  // HAS_EXPANSION_KIT
 
 void UITask::toggleGPS() {
+  Serial.printf("[GPS DEBUG] toggleGPS: sensors=%p prefs=%p\n",
+                (void*)_sensors, (void*)_node_prefs);
   if (!_node_prefs) return;
   // Critical: just flipping the pref bit does NOT power the GPS hardware.
   // The companion-serial CMD_SET_CUSTOM_VAR("gps") path delegates to
@@ -86339,7 +86349,14 @@ static void gpsSaverTick(uint32_t now) {
 void UITask::updateGpsLocation(unsigned long now) {
   if (!_sensors || !getGPSState()) return;
   LocationProvider* lp = _sensors->getLocationProvider();
-  if (!lp || !lp->isValid()) return;
+
+  if (!lp) return;
+
+#if defined(WADA_GPSD)
+  lp->loop();
+#endif
+
+  if (!lp->isValid()) return;
   const double la = (double)lp->getLatitude() / 1000000.0;
   const double lo = (double)lp->getLongitude() / 1000000.0;
   if (la == 0.0 && lo == 0.0) return;   // ignore a not-yet-populated fix

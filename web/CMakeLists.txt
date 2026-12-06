@@ -243,6 +243,20 @@ target_include_directories(wadamesh-host PRIVATE
   ${TP}/ArduinoJson/src)
 target_compile_definitions(wadamesh-host PRIVATE ${WADA_APP_DEFS} ${WADA_VERSION_DEFS})
 target_link_libraries(wadamesh-host PRIVATE wada_core wada_lvgl wada_lua wada_thirdparty ${SDL2_LIBS})
+# Optional GPS support via gpsd
+option(WADA_GPSD "Enable native gpsd support" OFF)
+
+if(WADA_GPSD AND NOT EMSCRIPTEN AND NOT WADA_ZERO)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(GPSD REQUIRED IMPORTED_TARGET libgps)
+  target_link_libraries(wadamesh-host PRIVATE PkgConfig::GPSD)
+  target_compile_definitions(wadamesh-host PRIVATE WADA_GPSD=1)
+endif()
+option(WADA_AUDIO "Enable native SDL2 notification audio" OFF)
+
+if(WADA_AUDIO AND NOT EMSCRIPTEN AND NOT WADA_ZERO AND NOT WADA_DESKTOP_DLSDL)
+  target_compile_definitions(wadamesh-host PRIVATE WADA_AUDIO=1)
+endif()
 if(WADA_SIM_PAGER)
   # The stubs come first so <driver/i2s.h>, "Es8311Codec.h", ... resolve to them.
   target_include_directories(wadamesh-host BEFORE PRIVATE ${WEB}/sim_pager)
