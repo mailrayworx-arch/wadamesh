@@ -1,7 +1,9 @@
 
 import asyncio
 import logging
+import os
 import signal
+import stat
 
 from meshcore_console.radio_cli import load_saved_runtime_config
 from meshcore_console.meshcore.runtime import create_radio
@@ -13,6 +15,39 @@ from openhop_core.companion.companion_radio import CompanionRadio
 from openhop_core.companion.frame_server.server import CompanionFrameServer
 
 from uconsole_storage import PersistentStorage
+
+
+def load_existing_identity(key_path):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY
+    try:
+        fd = os.open(key_path, flags)
+        try:
+            metadata = os.fstat(fd)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise RuntimeError("MeshCore identity must be a regular file.")
+            if metadata.st_uid != os.geteuid():
+                raise RuntimeError("MeshCore identity must be owned by the backend user.")
+            if stat.S_IMODE(metadata.st_mode) != 0o600:
+                raise RuntimeError("MeshCore identity file permissions must be 0600.")
+            if metadata.st_size != 32:
+                raise RuntimeError("MeshCore identity file must contain exactly 32 bytes.")
+
+            with open(fd, "rb", buffering=0, closefd=False) as key_file:
+                key = key_file.read(33)
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        raise RuntimeError("Existing MeshCore identity file was not found.") from None
+    except OSError:
+        raise RuntimeError("Could not safely read the MeshCore identity file.") from None
+
+    if len(key) != 32:
+        raise RuntimeError("MeshCore identity file must contain exactly 32 bytes.")
+
+    try:
+        return LocalIdentity(key)
+    except Exception:
+        raise RuntimeError("Could not load the existing MeshCore identity.") from None
 
 
 async def main():
@@ -34,13 +69,7 @@ async def main():
     if not 869_400_000 <= hw.frequency <= 869_650_000:
         raise RuntimeError("Unerwartete Funkfrequenz")
 
-    # Bestehende MeshCore-Identitaet laden
-    key_path = identity_key_path()
-
-    if not key_path.exists():
-        raise RuntimeError("Keine bestehende Identitaet gefunden")
-
-    identity = LocalIdentity(key_path.read_bytes())
+    identity = load_existing_identity(identity_key_path())
 
     radio = None
     companion = None
