@@ -53,6 +53,14 @@ class UConsoleFrameServer(CompanionFrameServer):
         self._startup_tx_power = radio_config["tx_power"]
         super().__init__(**kwargs)
 
+    def _setup_push_callbacks(self) -> None:
+        super()._setup_push_callbacks()
+        self.bridge.add_push_callback("rx_log_data", self.push_rx_raw)
+
+    def _teardown_push_callbacks(self) -> None:
+        self.bridge.remove_push_callback("rx_log_data", self.push_rx_raw)
+        super()._teardown_push_callbacks()
+
     async def _handle_cmd(self, payload: bytes) -> None:
         if payload and payload[0] in self._blocked_commands:
             self._write_err(ERR_CODE_UNSUPPORTED_CMD)
